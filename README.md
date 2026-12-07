@@ -77,7 +77,7 @@ La nube permite comenzar con una inversión inicial reducida, sin comprar servid
 
 ## **5. Diagrama de arquitectura**
 
-![Arquitectura del sistema](DiagramaArquitectura.png)
+![Arquitectura del sistema](imagenes/hito1/DiagramaArquitectura.png)
 
 ## **6. Especificación de la API REST**
 
@@ -278,7 +278,7 @@ Para comprobar el funcionamiento de este patrón se modificó manualmente desde 
 
 ![Edición de la regla](imagenes/hito3/02_InduccionDriftEdicion.png)
 
-![Regla modificada](imagenes/03_InduccionDriftAzure.png)
+![Regla modificada](imagenes/hito3/03_InduccionDriftAzure.png)
 
 A continuación, se ejecutó:
 
