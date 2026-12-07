@@ -206,3 +206,135 @@ También se almacenan las contraseñas mediante hash con Argon2, evitando guarda
 Para probar las operaciones protegidas, primero es necesario registrar un usuario e iniciar sesión mediante los endpoints correspondientes del microservicio de usuarios, disponible en `http://localhost:8000/docs`. Al iniciar sesión correctamente, se obtiene un token JWT que deberá utilizarse para autenticar las peticiones a los endpoints que lo requieran de los otros microservicios.
 
 Para ello, al acceder a la documentación Swagger de asignaturas y tareas (`http://localhost:8001/docs`) o de planificación (`http://localhost:8002/docs`), hay que pulsar el botón `Authorize` e introducir el token obtenido durante el inicio de sesión. Una vez autorizado, Swagger incluirá automáticamente el token en las peticiones protegidas de ese microservicio, sin necesidad de introducirlo en cada operación.
+
+## 8. Aprovisionamiento con Infraestructura como Código (IaC)
+
+Este apartado corresponde al trabajo realizado del hito 3, donde se ha utilizado Terraform para definir y desplegar la infraestructura del proyecto en Microsoft Azure mediante Infraestructura como Código (IaC).
+
+Se ha creado una arquitectura formada por recursos de red, seguridad, computación y almacenamiento, organizados en módulos. Además, se ha realizado una prueba del patrón Reconciler para comprobar cómo Terraform detecta y corrige modificaciones realizadas manualmente sobre la infraestructura.
+
+### 8.1 Infraestructura desplegada
+
+La infraestructura se ha desplegado en la región `belgiumcentral` de Azure e incluye los siguientes recursos:
+
+- **Red:** una red virtual (`10.0.0.0/16`) dividida en una subred pública (`10.0.1.0/24`) y otra privada (`10.0.2.0/24`), con sus respectivas tablas de rutas.
+- **Seguridad:** un grupo de seguridad de red (NSG) con reglas para permitir el acceso SSH desde una IP concreta y el tráfico HTTP por el puerto 80.
+- **Computación:** una máquina virtual Ubuntu 24.04 LTS, de tamaño `Standard_B2ls_v2`, con acceso mediante SSH.
+- **Persistencia:** un disco administrado de 10 GB conectado a la máquina virtual.
+
+### 8.2 Organización de Terraform
+
+La configuración se ha dividido en módulos para separar las distintas partes de la infraestructura:
+
+```text
+terraform/
+├── main.tf
+├── providers.tf
+├── variables.tf
+├── outputs.tf
+├── terraform.tfvars
+└── modules/
+    ├── network/
+    ├── security/
+    ├── compute/
+    └── persistence/
+```
+
+Cada módulo contiene sus propios ficheros `main.tf`, `variables.tf` y `outputs.tf`.
+
+El fichero principal coordina los módulos, mientras que `providers.tf` configura el proveedor de Azure. Las variables permiten adaptar la configuración y `outputs.tf` define los datos que Terraform devuelve al terminar, como las direcciones IP de la máquina virtual y los identificadores de los recursos.
+
+## 8.3 Estado remoto
+
+Para almacenar el estado de Terraform se ha configurado un backend remoto mediante Azure Storage.
+
+Se ha creado la cuenta de almacenamiento `planestudiotfstate26`, con un contenedor denominado `tfstate`, donde se guarda el fichero `planificador-estudio.tfstate`.
+
+El backend utiliza Microsoft Entra ID para autenticarse y Azure Storage permite bloquear el estado durante las operaciones de Terraform, evitando modificaciones simultáneas. Además, `.gitignore` excluye `terraform.tfvars` y los ficheros de estado locales, mientras que `.terraform.lock.hcl` se mantiene en Git para fijar las versiones de los proveedores.
+
+### 8.4 Despliegue de la infraestructura
+
+Para preparar y comprobar la configuración se ejecutaron los siguientes comandos:
+
+```bash
+terraform init
+terraform fmt -recursive
+terraform validate
+terraform plan
+terraform apply
+```
+
+Tras confirmar el plan, Terraform creó los recursos definidos. También se comprobó que la máquina virtual funcionaba correctamente y permitía el acceso mediante SSH.
+
+**Evidencia del despliegue inicial:**
+
+![Despliegue inicial](imagenes/hito3/01_EstadoInicial.png)
+
+### 8.5 Comprobación del patrón Reconciler
+
+Para comprobar el funcionamiento de este patrón se modificó manualmente desde el portal de Azure la regla `Allow-HTTP` del grupo de seguridad de red, cambiando el puerto de destino de 80 a 8080.
+
+**Modificación manual:**
+
+![Edición de la regla](imagenes/hito3/02_InduccionDriftEdicion.png)
+
+![Regla modificada](imagenes/03_InduccionDriftAzure.png)
+
+A continuación, se ejecutó:
+
+```bash
+terraform plan
+```
+
+Terraform detectó que el puerto configurado en Azure (`8080`) no coincidía con el definido en el código (`80`). Por tanto, propuso actualizar el grupo de seguridad para recuperar la configuración original.
+
+**Detección del cambio:**
+
+![Detección del drift](imagenes/hito3/04_DeteccionDrift.png)
+
+Para corregirlo, se ejecutó:
+
+```bash
+terraform apply
+```
+
+Después de aplicar los cambios, se comprobó mediante Azure CLI que el puerto había vuelto a ser el 80.
+
+**Comprobación de la reconciliación:**
+
+![Reconciliación](imagenes/hito3/05_ReconciliacionDrift.png)
+
+### 8.6 Destrucción de la infraestructura
+
+Una vez finalizadas las pruebas, se eliminaron los recursos desplegados mediante:
+
+```bash
+terraform destroy
+```
+
+La operación finalizó correctamente. Para comprobar que el grupo de recursos de la aplicación había desaparecido, se ejecutó:
+
+```bash
+az group exists --name planificador-estudio-dev-rg
+```
+
+El resultado obtenido fue `false`. También se comprobó que el estado de Terraform ya no contenía recursos gestionados mediante:
+
+```bash
+terraform state list
+terraform show
+```
+
+**Evidencias de la eliminación:**
+
+![Destrucción de recursos](imagenes/hito3/06_TerraformDestroy.png)
+
+![Comprobación del estado final](imagenes/hito3/07_EstadoFinal.png)
+
+Se ha conservado el almacenamiento remoto utilizado para guardar el estado de Terraform, ya que se creó de forma independiente a la infraestructura de la aplicación.
+
+### 8.7 Conclusiones
+
+Con este hito se ha conseguido aprovisionar la infraestructura del proyecto en Azure mediante Terraform, utilizando una organización modular.
+
+La prueba del patrón Reconciler ha permitido comprobar que Terraform detecta las modificaciones realizadas manualmente y puede restaurar la configuración definida en el código. Finalmente, se ha eliminado la infraestructura desplegada y comprobado que no quedan recursos de la aplicación activos.
